@@ -6,10 +6,10 @@ from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
-import re
 from uuid import UUID, uuid4
 
 from .core import canonical, digest, timestamp, utc_now
+from .retrieval import rank
 
 KINDS = {'fact', 'decision', 'convention', 'lesson', 'runbook'}
 CHECKPOINT_HINT = 'Save useful discoveries as structured checkpoints with pco memory-record before finishing. Project memory changes are reviewed before use.\n'
@@ -505,23 +505,25 @@ def dismiss(conn, config, name, observation_id):
     return {'id': observation_id, 'status': 'dismissed'}
 
 
-def read(conn, config, name, *, query='', session=None):
+def read(conn, config, name, *, query='', session=None, retrieval='keyword', limit=None, embed=None):
     _target(config, name)
     query = _text(query, 'query', 1000, empty=True)
+    if retrieval not in ('keyword', 'hybrid'):
+        raise ValueError('retrieval must be keyword or hybrid')
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise ValueError('memory limit must be a positive integer')
     initialize(conn)
     with conn:
         project = _project(conn, config, name)
         records = _records(conn, project['id'], project['revision'])
-    terms = set(re.findall(r'\w{2,}', query.casefold()))
-    def rank(record):
-        content = (record['text'] + ' ' + record['conditions']).casefold()
-        return (record['pinned'], sum(term in content for term in terms))
-    records = sorted(records, key=rank, reverse=True)
     header = _header(name, project['revision'])
     bundle = header
     selected = []
     omitted = []
-    for record in records:
+    for record, eligible in rank(records, query, retrieval, embed):
+        if not eligible or (limit is not None and len(selected) >= limit and not record['pinned']):
+            omitted.append(record['id'])
+            continue
         line = _record_line(record)
         if len((bundle + line).encode('utf-8')) > config['memory']['bundle_bytes']:
             if record['pinned']:
@@ -530,6 +532,14 @@ def read(conn, config, name, *, query='', session=None):
         else:
             bundle += line
             selected.append(record)
+    if retrieval == 'keyword':
+        bundle = _append_handoff(conn, config, project, session, bundle)
+    return {'project': name, 'project_id': project['id'], 'revision': project['revision'],
+            'text': bundle, 'bundle_hash': digest(bundle), 'records': selected, 'omitted': omitted,
+            'pinned_ids': sorted(record['id'] for record in records if record['pinned'])}
+
+
+def _append_handoff(conn, config, project, session, bundle):
     parameters = [project['id']]
     session_filter = ''
     if session:
@@ -546,9 +556,7 @@ def read(conn, config, name, *, query='', session=None):
         addition = '\n'.join(lines) + '\n'
         if len((bundle + addition).encode('utf-8')) <= config['memory']['bundle_bytes']:
             bundle += addition
-    return {'project': name, 'project_id': project['id'], 'revision': project['revision'],
-            'text': bundle, 'bundle_hash': digest(bundle), 'records': selected, 'omitted': omitted,
-            'pinned_ids': sorted(record['id'] for record in records if record['pinned'])}
+    return bundle
 
 
 def bundle_valid(conn, config, bundle):

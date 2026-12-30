@@ -28,6 +28,15 @@ class LiveAgentTests(unittest.TestCase):
         with patch.object(live.shutil,'which',return_value=sys.executable):
             return live.prepare(self.conn,self.path,'personal','Reply TEST_OK')
     def approve(self, job): return live.decide(self.conn,job['id'],'approve',job['scope_hash'])
+    def test_long_handoff_uses_bounded_retrieval_without_truncating_prompt(self):
+        self.config['memory'].update(enabled=True, projects=['personal'])
+        self.save()
+        prompt = 'x' * 1500
+        with patch.object(live.shutil, 'which', return_value=sys.executable):
+            job = live.prepare(self.conn, self.path, 'personal', prompt)
+        self.assertEqual(job['scope']['prompt'], prompt)
+        self.assertIn('memory_context', job['scope'])
+
     def test_parser_accepts_disabled_host_diagnostic_but_rejects_actions(self):
         events=[{'type':'item.completed','item':{'type':'error','message':live.DISABLED_HOST_DIAGNOSTIC}},
                 {'type':'item.completed','item':{'type':'agent_message','text':'OK'}}, {'type':'turn.completed'}]

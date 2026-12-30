@@ -2,9 +2,11 @@
 
 ![Agentic Butler. Project memory. Human approval.](docs/assets/readme-banner.png)
 
-Agentic Butler is a local companion for **Codex and Claude Code**. It brings workflow suggestions into one review queue and keeps useful lessons with the project, so a new session can pick up where the last one left off.
+Agentic Butler brings coding tasks, agent activity and project memory into one local workbench. Start with **Today**, choose a workflow, and decide which evidence to share. A recommendation never grants permission to run a tool.
 
-**Alpha preview · v0.3.0a1** · Python 3.10+ · [MIT License](LICENSE)
+**[Workflows and agent integrations](docs/workbench.md)** · 14 CLI discovery profiles · optional MCP stdio bridge · [offline retrieval benchmark](eval/README.md)
+
+**Alpha preview · v0.4.0a1** · Python 3.10+ · [MIT License](LICENSE)
 
 [Explore the interactive walkthrough](https://archer-li.github.io/agentic-butler/) · [Markdown overview](docs/project-overview.md)
 
@@ -32,7 +34,7 @@ python -m pip install -e .
 pco config-init pco.json
 ```
 
-In `pco.json`, replace the empty `projects` list with an entry for a project you want Butler to watch. Use an existing absolute workspace path. On Windows, use forward slashes, for example `C:/Users/you/my-project`. List only the tools you want to connect.
+In `pco.json`, replace the empty `projects` list with an entry for a project you want Butler to watch. Use an existing absolute workspace path. On Windows, use forward slashes, for example `C:/Users/you/my-project`. List only the native hooks you want to connect. Use an empty tools array for MCP or manual reports alone.
 
 ```json
 "projects": [
@@ -52,7 +54,7 @@ pco --config pco.json emit ci_failed "Sample CI failure" --repo personal --event
 pco --config pco.json ui --open
 ```
 
-Keep that terminal running. After the worker picks up the signal, expand the strip, open the suggestion and inspect its actions and scope. **Approve preview** records your decision. **Run preview** separately simulates the workflow and writes the result to Activity. You can open the printed local URL in your browser or in the Codex browser panel.
+Keep that terminal running. After the worker picks up the signal, expand the strip, select **Review queue**, open the suggestion and inspect its actions and scope. **Approve preview** records your decision. **Run preview** separately simulates the workflow and writes the result to Activity. You can open the printed local URL in your browser or in the Codex browser panel.
 
 ![Agentic Butler's local review queue with a sample workflow awaiting approval](docs/assets/companion-review.jpg)
 

@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 from copy import deepcopy
 from datetime import datetime
 import http.client
@@ -10,6 +12,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+from proactive_coding_orchestrator.cli import main
 from proactive_coding_orchestrator.companion import CompanionServer, snapshot, evaluate_projects
 from proactive_coding_orchestrator.core import connect, ingest_event, propose_pending, mute_kind
 from proactive_coding_orchestrator.settings import DEFAULTS, validate, load
@@ -56,6 +59,68 @@ class CompanionTests(unittest.TestCase):
 
     def action(self, key, action, scope=None):
         return self.request('POST', '/api/action', {'id': key, 'action': action, 'scope_hash': scope})
+
+    def test_dashboard_flow(self):
+        key = self.proposal()
+        self.assertEqual(self.request('GET', '/api/dashboard', token=False)[0], 403)
+        status, home = self.request('GET', '/api/dashboard')
+        self.assertEqual(status, 200)
+        self.assertEqual(home['tasks'][0]['kind'], 'ci')
+        self.assertEqual(self.request('GET', '/dashboard.js')[0], 200)
+        self.action(key, 'reject')
+        self.assertEqual(self.request('GET', '/api/dashboard')[1]['tasks'], [])
+        specs = dict(kind='ci', mode='dynamic', overrides={})
+        self.assertEqual(self.request('POST', '/api/plan', dict(specs, run=True))[0], 400)
+        status, plan = self.request('POST', '/api/plan', specs)
+        self.assertEqual(status, 200)
+        stage = dict(id=plan['id'], stage='diagnose')
+        self.assertIn('Do not', self.request('POST', '/api/handoff', stage)[1]['text'])
+        self.assertEqual(self.request('POST', '/api/outcome', dict(stage, success='true'))[0], 400)
+        self.assertEqual(self.request('POST', '/api/outcome', dict(stage, stage='fake', success=True))[0], 400)
+        self.assertEqual(self.request('POST', '/api/outcome', dict(stage, success=True))[0], 200)
+        self.assertEqual(self.request('POST', '/api/outcome', dict(stage, success=False))[0], 400)
+        self.assertEqual(len(self.request('GET', '/api/dashboard')[1]['outcomes']), 1)
+        self.assertEqual(self.conn.execute('SELECT count(*) FROM executions').fetchone()[0], 0)
+
+
+    def test_usage_is_reported_once_and_expires_with_plan(self):
+        specs = dict(kind='task', mode='custom', overrides={'plan': {'agent': 'agy'}})
+        plan = self.request('POST', '/api/plan', specs)[1]
+        entry = dict(id=plan['id'], stage='plan', success=True, duration_ms=80, cost_microusd=12500)
+        self.assertEqual(self.request('POST', '/api/outcome', dict(entry, cost_microusd=-1))[0], 400)
+        self.assertEqual(self.request('POST', '/api/outcome', entry)[0], 200)
+        home = self.request('GET', '/api/dashboard')[1]
+        self.assertEqual(home['outcomes'][0]['cost_microusd'], 12500)
+        self.assertEqual(home['outcomes'][0]['agent'], 'agy')
+        with self.conn:
+            self.conn.execute('UPDATE workflow_plans SET created=0')
+        self.assertEqual(self.request('POST', '/api/handoff', dict(id=plan['id'], stage='plan'))[0], 400)
+
+    def test_session_bridge(self):
+        def run(*args):
+            with redirect_stdout(StringIO()) as out:
+                code = main(['--config', str(self.path), *args])
+            self.assertEqual(code, 0)
+            return json.loads(out.getvalue())
+        args = ['session-report', '--agent', 'agy', '--project', 'personal', '--session', 'demo']
+        run(*args, 'running')
+        self.assertEqual(run('brief')['sessions'][0]['status'], 'running')
+        run(*args, 'completed')
+        self.assertEqual(run('brief')['sessions'][0]['status'], 'completed')
+        self.assertTrue(run('plan', 'review')['stages'])
+        self.config['projects'] = []
+        self.assertEqual(self.request('GET', '/api/dashboard')[1]['sessions'], [])
+
+
+    def test_adaptive_triage(self):
+        from proactive_coding_orchestrator.dashboard import summarize
+        case = dict(project='personal', proposal_id='a', source_command='b', state='changed')
+        state = dict(ci_cases=[case], proposals=[dict(id='a')], command_jobs=[dict(id='b')])
+        self.assertIn('changed', summarize(state)['tasks'][0]['title'].lower())
+        case['state'] = 'needs_verification'
+        self.assertIn('verify', summarize(state)['tasks'][0]['title'].lower())
+        case['state'] = 'verified'
+        self.assertEqual(summarize(state)['tasks'], [])
 
     def test_live_http_scope_gate_and_one_shot(self):
         from proactive_coding_orchestrator import live_agent

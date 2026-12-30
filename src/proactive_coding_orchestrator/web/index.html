@@ -5,10 +5,41 @@
 <img class="brand-mark" src="/brand-icon.png" width="36" height="36" alt="">
 <strong>Agentic Butler</strong><span class="pill">LOCAL</span></div><span id="summary" role="status">Connecting to local state…</span><button id="expand" aria-expanded="true">Collapse</button></header>
 <div id="content">
-<div class="intro"><div><p class="eyebrow">YOUR WORKFLOW COMPANION</p><h1>A little less to keep in your head.</h1><p>Review useful suggestions from your coding tools. You decide what happens next.</p></div><span class="preview-tag">Workflow previews · live text opt-in</span></div>
+<h1 class="screen-reader">Agentic Butler companion</h1>
 <div id="error" role="alert" hidden></div>
-<nav aria-label="Views"><button data-tab="review" class="active">Review queue <span id="count">0</span></button><button data-tab="ci">CI investigations</button><button data-tab="commands">Local commands</button><button data-tab="agent">Live text tasks</button><button data-tab="memory">Experience updates <span id="memory-count">0</span></button><button data-tab="activity">Activity</button><button data-tab="connections">Tools & settings</button></nav>
-<section id="review"><div class="section-title"><h2>Needs your decision</h2><span>No actions run automatically</span></div><p id="notification-result" role="status"></p><div id="queue"></div><article id="detail" hidden></article></section>
+<nav aria-label="Views"><button data-tab="dashboard" class="active">Today</button><button data-tab="planner">Workflows</button><button data-tab="review">Review queue <span id="count">0</span></button><button data-tab="ci">CI investigations</button><button data-tab="commands">Local commands</button><button data-tab="agent">Live text tasks</button><button data-tab="memory">Experience updates <span id="memory-count">0</span></button><button data-tab="activity">Activity</button><button data-tab="connections">Tools & settings</button></nav>
+<section id="dashboard">
+  <div class="daily"><div><strong class="eyebrow">DAILY BRIEF</strong><h2 id="brief">Reading local activity…</h2></div>
+    <button id="open-plan">Plan workflow →</button></div>
+  <p id="dashboard-error" role="status" hidden></p>
+  <div class="desk">
+    <div><div class="section-title"><h2>Up next</h2><span>Ranked by priority</span></div><div id="ranked-tasks"></div></div>
+    <div><div class="section-title"><h2>Agent monitor</h2><span>Last observed activity</span></div><div id="monitor-list"></div>
+      <h2>Local tools</h2><div id="tools-found"></div><p>Detected on PATH. Access still requires approval.</p>
+      <p id="feedback-summary"></p></div>
+  </div>
+</section>
+<section id="planner" hidden>
+  <div class="section-title"><h2>Workflow planner</h2><span>Preview only · no tools run</span></div>
+  <div class="plan-controls">
+    <label>Workflow<select id="plan-kind"><option value="ci">Investigate CI failure</option><option value="review">Review changes</option><option value="task">Work on a task</option></select></label>
+    <label>Strategy<select id="plan-mode"><option value="dynamic">Dynamic</option><option value="template">Template</option><option value="custom">Custom</option></select></label>
+    <button id="build-plan" class="primary">Build plan</button>
+  </div>
+  <p id="plan-info">Dynamic uses local feedback. Template uses defaults. Choose Custom to edit assignments.</p>
+  <label>Optional task context for the next brief
+    <textarea id="stage-context" rows="2" maxlength="3000" placeholder="Add only details you want to share. This stays in the browser until you copy or draft."></textarea>
+  </label>
+  <p id="plan-status" role="status"></p>
+  <div id="plan-start">
+    <article class="stage"><span class="eyebrow">01 / PLAN</span><h3>Choose a workflow</h3><p>Build a preview to see the suggested tool, model and effort for each step.</p></article>
+    <article class="stage"><span class="eyebrow">02 / HAND OFF</span><h3>Take a brief to your agent</h3><p>Copy the instructions. Review them and decide which evidence to share in your own session.</p></article>
+    <article class="stage"><span class="eyebrow">03 / LEARN</span><h3>Report what worked</h3><p>Record a result for each stage you tried. Future dynamic plans consider those local results.</p></article>
+  </div>
+  <div id="plan-stages"></div>
+  <label id="manual-copy" hidden>Copy this brief manually<textarea id="brief-text" readonly rows="5"></textarea></label>
+</section>
+<section id="review" hidden><div class="section-title"><h2>Needs your decision</h2><span>No actions run automatically</span></div><p id="notification-result" role="status"></p><div id="queue"></div><article id="detail" hidden></article></section>
 <section id="ci" hidden><h2>Investigate a CI failure</h2>
 <p>Import a failure log and select up to four small project files. Import stays local. Review the exact evidence in a separate text task before approving any model request.</p>
 <details><summary>Select evidence for a new investigation</summary>
@@ -41,4 +72,4 @@
 <section id="activity" hidden><h2>Workflow history</h2><div id="history"></div></section>
 <section id="connections" hidden><h2>Connected tools</h2><p>Recent events show observation, not a live connection or authenticated identity.</p><div id="adapters"></div><h2>Preferences</h2><pre id="settings"></pre><button id="permission">Enable browser notifications</button><button id="test-native">Test native notification</button><p id="native-result" role="status"></p><p>Notifications only open this review panel. They never approve or execute a workflow. Edit the application JSON file and restart to change preferences.</p></section>
 <footer><span id="health">Checking local worker…</span><span>Companion panel · native Codex status-bar embedding is not installed</span></footer>
-</div></main><script nonce="__NONCE__">window.PCO_TOKEN="__TOKEN__";</script><script src="/app.js"></script><script src="/memory.js"></script><script src="/commands.js"></script><script src="/ci.js"></script></body></html>
+</div></main><script nonce="__NONCE__">window.PCO_TOKEN="__TOKEN__";</script><script src="/app.js"></script><script src="/memory.js"></script><script src="/commands.js"></script><script src="/ci.js"></script><script src="/dashboard.js"></script></body></html>

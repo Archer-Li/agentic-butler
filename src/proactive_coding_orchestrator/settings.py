@@ -94,7 +94,7 @@ def validate(data: object) -> dict:
         normalized = os.path.normcase(os.path.normpath(workspace))
         if normalized in workspaces:
             raise ValueError("each workspace can have only one project label")
-        if not isinstance(adapters, list) or not adapters or any(v not in ("codex", "claude") for v in adapters) or len(set(adapters)) != len(adapters):
+        if not isinstance(adapters, list) or any(v not in ("codex", "claude") for v in adapters) or len(set(adapters)) != len(adapters):
             raise ValueError("tools must be a unique selection of codex and claude")
         labels.add(name)
         workspaces.add(normalized)

@@ -225,11 +225,15 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if not self.allowed(api=path.startswith("/api/")):
             return
-        if path == "/api/state":
+        if path in ("/api/state", "/api/dashboard"):
             conn = None
             try:
                 conn = connect(self.server.config["database"])
                 result = snapshot(conn, self.server.config, self.server.memory_config(), config_path=self.server.config_path)
+                if path == "/api/dashboard":
+                    from .dashboard import dashboard
+                    self.send(200, dashboard(conn, result))
+                    return
                 from .notifications import link_status
                 result['notification_link'] = link_status(conn, self.server.origin)
                 result["worker_error"] = self.server.worker_error
@@ -243,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
             page = (ASSETS / "index.html").read_text(encoding="utf-8")
             page = page.replace("__NONCE__", self.server.nonce).replace("__TOKEN__", self.server.token)
             self.send(200, page.encode(), "text/html")
-        elif path in ("/app.js", "/memory.js", "/commands.js", "/ci.js", "/style.css"):
+        elif path in ("/dashboard.js", "/app.js", "/memory.js", "/commands.js", "/ci.js", "/style.css"):
             self.send(200, (ASSETS / path[1:]).read_bytes(), "text/javascript" if path.endswith(".js") else "text/css")
         elif path in ("/brand-icon.png", "/favicon.png"):
             self.send(200, (ASSETS / path[1:]).read_bytes(), "image/png")
@@ -261,6 +265,11 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 16384:
                 raise ValueError("invalid request size")
             data = json.loads(self.rfile.read(size))
+            if self.path in ('/api/plan', '/api/outcome', '/api/handoff'):
+                from .dashboard import workflow
+                conn = connect(self.server.config['database'])
+                self.send(200, workflow(conn, self.path[5:], data))
+                return
             if self.path == '/api/ci':
                 from . import ci
                 if not self.server.config_path or not isinstance(data, dict):

@@ -14,7 +14,7 @@ async function openNotificationRoute(){
  const key=/^#notice=([A-Za-z0-9_-]{32})$/.exec(window.location.hash)?.[1];
  if(key&&!noticeAcknowledged){noticeAcknowledged=true;try{await acknowledgeNotice(key);}catch(e){error(e.message);}}
 }
-function setTab(tab){for(const id of ['review','activity','connections','agent','memory','commands','ci'])$(id).hidden=id!==tab;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));}
+function setTab(tab){for(const id of ['dashboard','planner','review','activity','connections','agent','memory','commands','ci'])$(id).hidden=id!==tab;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 $('expand').onclick=()=>{const hidden=!$('content').hidden;$('content').hidden=hidden;$('expand').textContent=hidden?'Review':'Collapse';$('expand').setAttribute('aria-expanded',String(!hidden));};
 function review(p){selected=p.id;$('detail').hidden=false;const box=$('detail');box.replaceChildren(el('span',p.project+' · '+p.session,'badge'),el('h2',p.title),el('p',p.explanation));

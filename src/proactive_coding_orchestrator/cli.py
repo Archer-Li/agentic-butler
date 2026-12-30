@@ -26,6 +26,27 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="versioned application JSON configuration")
     sp = p.add_subparsers(dest="command", required=True)
     sp.add_parser("init", help="create local database")
+    sp.add_parser("brief", help="rank current decisions and show reported agent activity")
+    plan = sp.add_parser("plan", help="suggest a workflow without running it")
+    plan.add_argument("kind", choices=("ci", "review", "task"))
+    plan.add_argument("--mode", choices=("dynamic", "template", "custom"), default="dynamic")
+    plan.add_argument("--overrides", default="{}", help="JSON by stage ID")
+    for name in ("handoff", "outcome"):
+        stage = sp.add_parser(name)
+        stage.add_argument("id")
+        stage.add_argument("stage")
+        if name == "outcome":
+            stage.add_argument("result", choices=("success", "failure"))
+            stage.add_argument("--duration-ms", type=int)
+            stage.add_argument("--cost-microusd", type=int, help="reported cost in millionths of one USD")
+    report = sp.add_parser("session-report", help="record a local agent status, without permissions")
+    bridge = sp.add_parser("mcp", help="serve advisory plans and session status via stdio")
+    for flag in ("--project", "--agent", "--session"):
+        bridge.add_argument(flag, required=True)
+    report.add_argument("--project", required=True)
+    report.add_argument("--agent", required=True)
+    report.add_argument("--session", required=True)
+    report.add_argument("status", choices=("running", "idle", "completed", "failed", "waiting"))
     ci = sp.add_parser("config-init", help="write a new safe application configuration")
     ci.add_argument("path")
     cv = sp.add_parser("config-check", help="validate application settings")
@@ -53,6 +74,8 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--agent-id", required=True)
         if name == "read":
             command.add_argument("--query", default="")
+            command.add_argument("--retrieval", choices=("keyword", "hybrid"), default="keyword")
+            command.add_argument("--limit", type=int)
             command.add_argument("--session")
         if name == "record":
             command.add_argument("--session", required=True)
@@ -200,12 +223,39 @@ def main(argv: list[str] | None = None) -> int:
                     target.write(json.dumps(result['config'], indent=2))
             print(json.dumps(result, indent=2))
             return 0
+        if args.command == "mcp":
+            if not app_config:
+                raise ValueError("mcp requires --config")
+            from .bridge import serve
+            conn = connect(args.db)
+            return serve(conn, app_config, args.project, args.agent, args.session)
         conn = connect(args.db)
+        if args.command in ("plan", "handoff", "outcome", "brief", "session-report"):
+            from . import dashboard
+            if args.command in ("brief", "session-report") and not app_config:
+                raise ValueError("a configured project requires --config")
+            if args.command == "brief":
+                from .companion import snapshot
+                state = snapshot(conn, app_config, config_path=str(Path(args.config).resolve()))
+                result = dashboard.dashboard(conn, state)
+            elif args.command == "session-report":
+                result = dashboard.report(conn, app_config, args.project, args.agent, args.session, args.status)
+            else:
+                if args.command == "plan":
+                    data = dict(kind=args.kind, mode=args.mode, overrides=json.loads(args.overrides))
+                else:
+                    data = dict(id=args.id, stage=args.stage)
+                    if args.command == "outcome":
+                        data.update(success=args.result == "success", duration_ms=args.duration_ms, cost_microusd=args.cost_microusd)
+                result = dashboard.workflow(conn, args.command, data)
+            print(json.dumps(result, indent=2))
+            return 0
         if args.command.startswith('memory-'):
             from . import memory
             action = args.command.removeprefix('memory-')
             if action == 'read':
-                result = memory.read(conn, app_config, args.project, query=args.query, session=args.session)
+                result = memory.read(conn, app_config, args.project, query=args.query, session=args.session,
+                                     retrieval=args.retrieval, limit=args.limit)
             elif action == 'state':
                 result = memory.state(conn, app_config, args.project)
             elif action == 'record':

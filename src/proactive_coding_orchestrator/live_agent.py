@@ -77,7 +77,8 @@ def prepare(conn, config_path, project, prompt, *, memory_draft_input=None, ci_i
     elif memory_draft_input is not None:
         scope['memory_draft_input'] = memory_draft_input
     elif memory.opted_in(config, project):
-        scope['memory_context'] = memory.read(conn, config, project, query=prompt)
+        query = prompt.encode('utf-8')[:1000].decode('utf-8', errors='ignore')
+        scope['memory_context'] = memory.read(conn, config, project, query=query)
         if len(task_text(scope).encode('utf-8')) > 8000:
             raise ValueError('task plus memory exceeds 8000 bytes; shorten the task or context budget')
     initialize(conn)
