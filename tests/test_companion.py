@@ -122,6 +122,24 @@ class CompanionTests(unittest.TestCase):
         case['state'] = 'verified'
         self.assertEqual(summarize(state)['tasks'], [])
 
+    def test_relay_http(self):
+        self.config['agent'].update(enabled=True, provider='codex+claude')
+        self.path.write_text(json.dumps(self.config), encoding='utf8')
+        self.server.config_path = str(self.path.resolve())
+        body = dict(kind='review', mode='custom',
+                    overrides={'review': {'agent': 'claude'}, 'draft': {'agent': 'codex'}})
+        plan = self.request('POST', '/api/plan', body)[1]
+        start = dict(action='stage', plan=plan['id'], project='personal', context='fixture')
+        self.assertEqual(self.request('POST', '/api/agent', start, token=False)[0], 403)
+        self.assertEqual(self.request('POST', '/api/agent', dict(start, run=True))[0], 400)
+        with patch('shutil.which', return_value=sys.executable):
+            code, job = self.request('POST', '/api/agent', start)
+            self.assertEqual(code, 200)
+            self.assertEqual(job['status'], 'pending')
+            state = self.request('GET', '/api/state')[1]
+            self.assertEqual(state['agent_jobs'][0]['scope']['provider'], 'claude')
+            self.assertEqual(self.request('POST', '/api/agent', dict(action='next', id=job['id']))[0], 400)
+
     def test_live_http_scope_gate_and_one_shot(self):
         from proactive_coding_orchestrator import live_agent
         self.config['agent']['enabled']=True

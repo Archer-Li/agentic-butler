@@ -19,10 +19,11 @@ const document = {getElementById(id) {
 const state = {appearance: {accent: '#8b5cf6', compact: false}, pending: 0, approved: 0,
   failures: 0, state: 'quiet', worker_error: false, proposals: [], adapters: [],
   notifications: {enabled: false, backend: 'browser'}, execution: 'preview_only'};
-let online = true;
+let online = true; const relayCalls=[];
 let notificationPosts=0;let receiptFailure=false;let nativeReply=null;let memoryActions=[];
 const context = vm.createContext({document, window: {PCO_TOKEN: 'fixture'}, setInterval() {},
   fetch: async (path,options) => {
+    if(path==='/api/agent'){relayCalls.push(JSON.parse(options.body));return {ok:true,json:async()=>({status:'pending'})};}
     if(path==='/api/memory'){const body=JSON.parse(options.body);memoryActions.push(body);if(body.action==='approve')state.memories[0].changes[0].status='approved';return {ok:true,json:async()=>({status:'approved'})};}
     if(path==='/api/action'&&nativeReply)return {ok:true,json:async()=>nativeReply};
     if(path==='/api/notification-open'){notificationPosts++;return {ok:!receiptFailure,json:async()=>receiptFailure?{error:'Notification link expired'}:{status:'review_opened'}};}
@@ -147,4 +148,17 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/proactive_coding_orc
   assert(!ciNodes.some(element=>element.textContent.startsWith('Review verification:')));
   assert(ciNodes.some(element=>element.textContent.includes('Selected verification passed')));
   console.log('PASS: CI evidence renders literally and completed work reduces to a compact result');
+  state.agent={enabled:true,provider:'codex+claude'};
+  state.agent_jobs=[{id:'first',status:'completed',audit:[],output:'<img>',scope:{
+    project:'demo',provider:'codex',relay:{index:0,total:2,stage:'review',next_agent:'claude'}
+  }}];
+  await vm.runInContext('refresh()',context);
+  const nextControl=()=>descendants(elements.get('agent-jobs')).find(n=>n.textContent?.startsWith('Prepare next stage'));
+  assert.equal(relayCalls.length,0);
+  await nextControl().onclick();
+  assert.deepEqual(relayCalls,[{action:'next',id:'first'}]);
+  state.agent_jobs[0].next_prepared=true;
+  await vm.runInContext('refresh()',context);
+  assert.equal(nextControl(),undefined);
+  console.log('PASS: stage continuation only prepares a pending job and cannot repeat');
 })().catch(error => {console.error(error); process.exitCode = 1;});

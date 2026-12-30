@@ -75,8 +75,8 @@ def validate(data: object) -> dict:
     if data["triage"]["enabled"] and not data["triage"]["consent"]:
         raise ValueError("enabled triage requires consent")
     agent = data["agent"]
-    if type(agent["enabled"]) is not bool or agent["provider"] != "codex":
-        raise ValueError("agent must be an explicitly enabled Codex text-only adapter")
+    if type(agent["enabled"]) is not bool or agent["provider"] not in ("codex", "codex+claude"):
+        raise ValueError("expected codex or codex+claude text adapters")
     if type(agent["timeout_seconds"]) is not int or not 1 <= agent["timeout_seconds"] <= 120:
         raise ValueError("agent timeout must be 1-120 seconds")
     if not isinstance(data["projects"], list):

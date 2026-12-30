@@ -61,16 +61,40 @@ refresh();setInterval(refresh,3000);
 function renderAgent(s){
  const enabled=!!s.agent?.enabled;
  $('agent-prepare').disabled=!enabled;
+ const relayProject=$('relay-project'), last=relayProject.value;
+ relayProject.replaceChildren();
+ for (const p of s.projects || []) {
+   if (!p.tools.some(t => s.agent?.provider?.split('+').includes(t))) continue;
+   const option=el('option',p.name);
+   option.value=p.name;
+   relayProject.append(option);
+ }
+ if (last) relayProject.value=last;
+ relayProject.disabled=!enabled;
  const project=$('agent-project'),previous=project.value;
  project.replaceChildren();for(const p of s.projects||[]){if(p.tools.includes('codex')){const o=el('option',p.name);o.value=p.name;project.append(o);}}if(previous)project.value=previous;
  const jobs=$('agent-jobs');jobs.replaceChildren();
  if(!enabled){jobs.append(el('p','Live text tasks are disabled. Set agent.enabled in your local configuration and restart to opt in.'));return;}
  for(const job of s.agent_jobs||[]){const box=el('article',undefined,'card'),body=el('div');
- body.append(el('h3',job.scope.project+' · '+job.status),el('p',job.scope.data_disclosure),el('pre',job.scope.prompt),el('p',`No tools · ${job.scope.timeout_seconds}s timeout · ${job.scope.output_limit_bytes} byte output limit · Expires ${job.scope.expires_at}`));
+ const provider=job.scope.provider==='claude'?'Claude Code':'Codex';
+ const relay=job.scope.relay;
+ if (relay) body.append(el('span', 'Stage '+(relay.index+1)+' / '+relay.total+' · '+relay.stage, 'badge'));
+ body.append(el('h3',job.scope.project+' · '+provider+' · '+job.status),el('p',job.scope.data_disclosure),el('pre',job.scope.prompt),el('p',`No tools · ${job.scope.timeout_seconds}s timeout · ${job.scope.output_limit_bytes} byte output limit · Expires ${job.scope.expires_at}`));
  const detail=el('details');detail.append(el('summary','Full approval scope'),el('pre',JSON.stringify({scope:job.scope,scope_hash:job.scope_hash,integrity_valid:job.integrity_valid},null,2)));body.append(detail);
  if(job.scope.memory_context)body.append(el('p','Includes project memory revision '+job.scope.memory_context.revision),el('pre',job.scope.memory_context.text));
- if(job.stale)body.append(el('p','Selected CI evidence changed. Prepare and review a fresh task.','notice'));if(job.output)body.append(el('pre',job.output));
+ if(job.stale)body.append(el('p','Evidence or workflow changed or expired. Prepare and review a fresh task.','notice'));if(job.output)body.append(el('pre',job.output));
  const controls=el('div',undefined,'actions');for(const [action,label,allowed] of [['approve','Approve this text task',job.status==='pending'&&!job.expired&&job.integrity_valid&&!job.stale],['run','Run approved text task',job.status==='approved'&&!job.expired&&job.integrity_valid&&!job.stale],['revoke','Revoke',['pending','approved'].includes(job.status)],['cancel','Cancel running task',job.status==='running']]){const b=el('button',label);b.disabled=!allowed;b.onclick=async()=>{b.disabled=true;try{await api('/api/agent',{id:job.id,action,scope_hash:job.scope_hash});await refresh();}catch(e){error(e.message);b.disabled=false;}};controls.append(b);}if(job.status==='completed'&&job.scope.memory_draft_input){const importDraft=el('button','Prepare memory review');importDraft.onclick=async()=>{try{await api('/api/memory',{action:'model-import',project:job.scope.project,agent_id:job.id});await refresh();setTab('memory');}catch(e){error(e.message);}};controls.append(importDraft);}
+ if (relay && job.status==='completed' && !job.stale && !job.next_prepared && relay.index+1<relay.total) {
+   if (['codex','claude'].includes(relay.next_agent)) {
+     const next=el('button','Prepare next stage · '+relay.next_agent,'primary');
+     next.onclick=async()=>{
+       next.disabled=true;
+       try { await api('/api/agent',{action:'next',id:job.id}); await refresh(); }
+       catch(e) { error(e.message); next.disabled=false; }
+     };
+     controls.append(next);
+   } else body.append(el('p','Continue manually with a copied brief in Workflows.'));
+ }
  body.append(controls,el('pre',job.audit.map(a=>a.status+' · '+a.at).join('\n')));box.append(body);jobs.append(box);}
 }
 $('agent-prepare').onclick=async()=>{try{await api('/api/agent',{action:'prepare',project:$('agent-project').value,prompt:$('agent-prompt').value});$('agent-prompt').value='';await refresh();}catch(e){error(e.message);}};

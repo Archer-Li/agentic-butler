@@ -61,7 +61,7 @@ Both receivers filter the exact configured workspace and enabled tool before ope
 | `appearance` | Six-digit `accent` color (default `#d71941`); `compact` initial strip mode |
 | `projects` | Unique project labels, absolute workspaces, enabled `codex`/`claude` tools |
 | `approval` | 1–120 minute TTL; execution must remain `preview_only` |
-| `agent` | Disabled by default; Codex text-only provider; timeout 1–120 seconds; per-task approval still required |
+| `agent` | Disabled by default. Codex text tasks or opt-in [Codex and Claude workflow stages](workbench.md#live-stage-handoff). Timeout 1–120 seconds. Each stage needs approval. |
 | `commands` | Disabled by default; named project argv allowlist; timeout 1–300 seconds; separate approval and run. See [command setup](local-commands.md). |
 | `ci` | Disabled by default; selected failure evidence and dynamic investigation. Model calls and verification retain separate approvals. See [CI setup](ci-investigations.md). |
 | `triage` | Local Ollama opt-in, explicit consent, lifetime database call ceiling 1–100 |

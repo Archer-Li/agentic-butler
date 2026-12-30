@@ -25,6 +25,7 @@ const state = {
 async function api(url, data) {
   calls.push([url, JSON.parse(JSON.stringify(data || null))]);
   if (url === '/api/dashboard') return state;
+  if (url === '/api/agent') return {status:'pending'};
   if (url === '/api/plan' && data.overrides.review?.model === '!') throw Error('Invalid model');
   if (url === '/api/plan') return {id:'p1', stages:[
     {id:'review', label:'Check', agent:'codex', effort:'medium', model:'default', reason:'Available'}
@@ -40,7 +41,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   $('plan-kind').value = 'ci';
   $('plan-mode').value = 'dynamic';
   vm.runInNewContext(web('dashboard.js'), {
-    $, el, api, setTab(name) { tab = name; }, document:{}, setInterval() {},
+    $, el, api, refresh: async () => {}, setTab(name) { tab = name; }, document:{}, setInterval() {},
     navigator:{clipboard:{async writeText(text) { copied = text; }}}
   });
   await tick();
@@ -62,6 +63,9 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   $('agent-prompt').value = 'keep my draft';
   await find('plan-stages','Draft in Codex').onclick();
   assert.equal($('agent-prompt').value, 'keep my draft');
+  $('relay-project').value = 'demo';
+  await find('plan-stages','Prepare first stage').onclick();
+  assert.deepEqual(calls.at(-1), ['/api/agent',{action:'stage',plan:'p1',project:'demo',context:'Synthetic failure'}]);
   await find('plan-stages','Worked').onclick();
   assert.ok(calls.some(([url,d]) => url === '/api/outcome' && d.id === 'p1' && d.stage === 'review' && d.success));
   $('plan-mode').value = 'custom';
@@ -78,6 +82,6 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await $('build-plan').onclick();
   assert.ok(flatten($('plan-stages')).includes(editor));
   assert.match($('plan-status').textContent, /Invalid model/);
-  assert.ok(calls.every(([url]) => ['/api/dashboard','/api/plan','/api/handoff','/api/outcome'].includes(url)));
+  assert.ok(calls.every(([url]) => ['/api/dashboard','/api/plan','/api/handoff','/api/outcome','/api/agent'].includes(url)));
   console.log('PASS dashboard, safe rendering, panel navigation, custom stages, handoff and outcome reporting');
 })().catch(e => { console.error(e); process.exitCode = 1; });

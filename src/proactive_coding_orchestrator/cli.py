@@ -89,6 +89,12 @@ def parser() -> argparse.ArgumentParser:
     ap = sp.add_parser("agent-prepare", help="prepare a separate live, tool-free Codex text task")
     ap.add_argument("--project", required=True)
     ap.add_argument("--prompt", required=True)
+    start = sp.add_parser("agent-stage", help="prepare the first workflow stage for approval")
+    start.add_argument("plan")
+    start.add_argument("--project", required=True)
+    start.add_argument("--context", required=True)
+    advance = sp.add_parser("agent-next", help="prepare the next stage from a completed job")
+    advance.add_argument("id")
     sp.add_parser("agent-list", help="list live text tasks")
     cp = sp.add_parser("command-prepare", help="prepare a configured local command for review")
     cp.add_argument("--name", required=True)
@@ -344,6 +350,10 @@ def main(argv: list[str] | None = None) -> int:
             from . import live_agent
             if args.command == "agent-prepare":
                 result = live_agent.prepare(conn, args.config, args.project, args.prompt)
+            elif args.command == "agent-stage":
+                result = live_agent.stage(conn, args.config, args.project, args.plan, context=args.context)
+            elif args.command == "agent-next":
+                result = live_agent.advance(conn, args.config, args.id)
             elif args.command == "agent-list":
                 result = live_agent.tasks(conn)
             elif args.command == "agent-show":

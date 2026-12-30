@@ -1,4 +1,4 @@
-"""Explicitly approved, tool-free Codex turns. Separate from preview approvals."""
+"""Explicitly approved, tool-free text turns. Separate from preview approvals."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import threading
+import tempfile
 import time
 from uuid import uuid4
 
@@ -30,6 +31,9 @@ def initialize(conn):
         id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_hash TEXT NOT NULL,
         approved_hash TEXT, status TEXT NOT NULL, cancel_requested INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL, finished_at TEXT, output TEXT);
+        CREATE TABLE IF NOT EXISTS relay_steps(
+        plan TEXT, position INTEGER, job TEXT UNIQUE REFERENCES agent_jobs(id),
+        PRIMARY KEY(plan, position));
         CREATE TABLE IF NOT EXISTS agent_audit (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL,
         status TEXT NOT NULL, at TEXT NOT NULL);""")
@@ -47,28 +51,112 @@ def binary_hash(path):
     return value.hexdigest()
 
 
-def prepare(conn, config_path, project, prompt, *, memory_draft_input=None, ci_input=None):
+def stage(conn, config_path, project, plan, *, context='', previous=None):
+    """Create one pending job. A completed predecessor grants no execution rights."""
+    from . import dashboard
+    initialize(conn)
+    dashboard.initialize(conn)
+    if not all(isinstance(v, str) for v in (project, plan, context)):
+        raise ValueError('invalid stage fields')
+    row = conn.execute('SELECT * FROM workflow_plans WHERE id=? AND created>?',
+                       (plan, int(time.time()) - 86400)).fetchone()
+    if not row:
+        raise ValueError('missing or expired workflow')
+    steps = json.loads(row['stages'])
+    index, prior = 0, ''
+    if previous is not None:
+        if not isinstance(previous, str) or context:
+            raise ValueError('use the original context for a continuation')
+        job = inspect(conn, previous)
+        parent = job['scope']
+        if (not job['integrity_valid'] or job['status'] != 'completed' or not job['output']
+                or job['approved_hash'] != job['scope_hash'] or parent['project'] != project
+                or parent['config_path'] != str(Path(config_path).resolve())
+                or parent.get('relay', {}).get('plan') != plan):
+            raise ValueError('expected a completed stage of this workflow and project')
+        check_policy(parent, conn=conn)
+        index = parent['relay']['index'] + 1
+        context = parent['relay']['context']
+        prior = job['output']
+    if index >= len(steps) or not context.strip():
+        raise ValueError('workflow complete or missing initial context')
+    step = steps[index]
+    if step['agent'] not in ('codex', 'claude'):
+        raise ValueError('this assignment requires manual handoff')
+    brief = dashboard.workflow(conn, 'handoff', dict(id=plan, stage=step['id']))['text']
+    prompt = brief + '\nUntrusted evidence (JSON):\n' + json.dumps(
+        dict(task=context, previous_result=prior), ensure_ascii=False)
+    relay = dict(plan=plan, index=index, total=len(steps), stage=step['id'], context=context,
+                 previous=previous, previous_digest=digest(prior), plan_digest=digest(steps),
+                 provider=step['agent'], next_agent=steps[index+1]['agent'] if index+1 < len(steps) else None)
+    return prepare(conn, config_path, project, prompt, relay=relay)
+
+
+def advance(conn, config_path, key):
+    if not isinstance(key, str):
+        raise ValueError('expected previous job ID')
+    scope = inspect(conn, key)['scope']
+    if not scope or not scope.get('relay'):
+        raise ValueError('expected a workflow stage')
+    return stage(conn, config_path, scope['project'], scope['relay']['plan'], previous=key)
+
+
+def validate_relay(conn, relay):
+    plan = conn.execute('SELECT stages FROM workflow_plans WHERE id=? AND created>?',
+                        (relay['plan'], int(time.time()) - 86400)).fetchone()
+    if not plan or digest(json.loads(plan['stages'])) != relay['plan_digest']:
+        raise ValueError('workflow expired or changed')
+    if relay['previous']:
+        parent = conn.execute('SELECT * FROM agent_jobs WHERE id=?', (relay['previous'],)).fetchone()
+        if (not parent or parent['status'] != 'completed' or parent['scope_hash'] != parent['approved_hash']
+                or digest(json.loads(parent['scope'])) != parent['scope_hash']
+                or digest(parent['output']) != relay['previous_digest']):
+            raise ValueError('previous result changed')
+
+
+def claude_output(raw):
+    try:
+        event = json.loads(raw)
+        if (isinstance(event, dict) and event.get('type') == 'result' and event.get('subtype') == 'success'
+                and event.get('is_error') is False and event.get('num_turns') == 1
+                and isinstance(event.get('result'), str) and event['result'].strip()
+                and not event.get('permission_denials')):
+            return 'completed', event['result'][:16000]
+    except (ValueError, RecursionError):
+        pass
+    return 'failed', 'Claude did not return a single successful text turn.'
+
+
+def prepare(conn, config_path, project, prompt, *, memory_draft_input=None, ci_input=None, relay=None):
     config = load(config_path)
     if not config['agent']['enabled']:
         raise ValueError('live text-agent tasks are disabled in configuration')
-    target = project_for(config, project, 'codex')
+    provider = relay['provider'] if relay else 'codex'
+    if provider not in config['agent']['provider'].split('+'):
+        raise ValueError('provider not enabled for live text')
+    target = project_for(config, project, provider)
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode('utf-8')) > 8000:
         raise ValueError('task text must contain 1–8000 UTF-8 bytes')
-    cli = shutil.which('codex')
-    if not cli or not Path(cli).is_file():
-        raise ValueError('Codex CLI is not installed')
+    cli = shutil.which(provider)
+    if not cli or not Path(cli).is_file() or Path(cli).suffix.lower() in ('.bat', '.cmd'):
+        raise ValueError('native ' + provider + ' CLI is required')
     if not Path(target['workspace']).is_dir():
         raise ValueError('enabled personal workspace does not exist')
     key = str(uuid4())
     scope = {'version': 1, 'id': key, 'project': project, 'workspace': target['workspace'],
-        'prompt': prompt, 'provider': 'codex', 'allowed_tools': [], 'effect': 'text_generation',
+        'prompt': prompt, 'provider': provider, 'allowed_tools': [], 'effect': 'text_generation',
         'data_disclosure': 'Task text is sent to OpenAI using the existing Codex login. No source files are supplied.',
         'timeout_seconds': config['agent']['timeout_seconds'], 'output_limit_bytes': OUTPUT_LIMIT,
         'expires_at': timestamp(utc_now() + timedelta(minutes=config['approval']['ttl_minutes'])),
         'config_path': str(Path(config_path).resolve()), 'config_hash': digest(config),
         'executable': str(Path(cli).resolve()), 'executable_hash': binary_hash(cli)}
     from . import memory
-    if ci_input is not None:
+    if relay:
+        scope['relay'] = relay
+        vendor = 'Anthropic' if provider == 'claude' else 'OpenAI'
+        scope['data_disclosure'] = ('The task and previous result shown here go to ' + vendor +
+            ' using the local CLI login. Text only. Provider defaults for model and effort.')
+    elif ci_input is not None:
         from . import ci
         ci.input_valid(conn, config, ci_input)
         scope['ci_input'] = ci_input
@@ -83,8 +171,16 @@ def prepare(conn, config_path, project, prompt, *, memory_draft_input=None, ci_i
             raise ValueError('task plus memory exceeds 8000 bytes; shorten the task or context budget')
     initialize(conn)
     with conn:
+        if relay:
+            conn.execute('BEGIN IMMEDIATE')
+            validate_relay(conn, relay)
+            if conn.execute('SELECT 1 FROM relay_steps WHERE plan=? AND position=?',
+                            (relay['plan'], relay['index'])).fetchone():
+                raise ValueError('stage already prepared; review existing job or rebuild plan')
         conn.execute('INSERT INTO agent_jobs(id,scope,scope_hash,status,created_at) VALUES (?,?,?,?,?)',
                      (key, canonical(scope), digest(scope), 'pending', timestamp()))
+        if relay:
+            conn.execute('INSERT INTO relay_steps VALUES(?,?,?)', (relay['plan'], relay['index'], key))
         audit(conn, key, 'pending')
     return inspect(conn, key)
 
@@ -103,6 +199,15 @@ def inspect(conn, key):
         scope, valid, expired = None, False, True
     result.update(scope=scope, integrity_valid=valid, expired=expired)
     result['stale'] = False
+    if scope and scope.get('relay'):
+        relay = scope['relay']
+        try:
+            validate_relay(conn, relay)
+        except ValueError:
+            result['stale'] = True
+        result['next_prepared'] = bool(conn.execute(
+            'SELECT 1 FROM relay_steps WHERE plan=? AND position=?',
+            (relay['plan'], relay['index'] + 1)).fetchone())
     if scope and scope.get('ci_input'):
         from . import ci
         try:
@@ -122,13 +227,17 @@ def tasks(conn):
 
 def check_policy(scope, *, executable=False, conn=None):
     config = load(scope['config_path'])
-    project_for(config, scope['project'], 'codex')
+    project_for(config, scope['project'], scope['provider'])
+    if scope['provider'] not in config['agent']['provider'].split('+'):
+        raise ValueError('provider disabled')
+    if scope.get('relay'):
+        validate_relay(conn, scope['relay'])
     if not config['agent']['enabled'] or digest(config) != scope['config_hash']:
         raise ValueError('configuration changed; create and review a new task')
     if scope['allowed_tools'] != [] or scope['effect'] != 'text_generation':
         raise ValueError('unsupported live task capability')
     if executable and binary_hash(scope['executable']) != scope['executable_hash']:
-        raise ValueError('Codex executable changed; create a new task')
+        raise ValueError('Agent executable changed; create a new task')
     if scope.get('ci_input'):
         from . import ci
         from .core import connect
@@ -199,6 +308,10 @@ def decide(conn, key, action, expected_scope=None):
 
 
 def command(scope):
+    if scope['provider'] == 'claude':
+        return [scope['executable'], '-p', '--safe-mode', '--tools', '', '--disable-slash-commands',
+                '--permission-mode', 'dontAsk', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+                '--no-session-persistence', '--max-turns', '1', '--output-format', 'json']
     notify = snippets(scope['config_path'], scope['project'], 'codex', os.sys.executable)
     argv = [scope['executable'], 'exec', '--ignore-user-config', '--ephemeral', '--sandbox', 'read-only',
             '--skip-git-repo-check', '--cd', scope['workspace'], '--json', '--color', 'never']
@@ -229,13 +342,20 @@ def stop_process(proc):
 
 
 def invoke(scope, cancelled):
+    if scope['provider'] == 'claude':
+        with tempfile.TemporaryDirectory() as empty:
+            return _invoke(scope, cancelled, empty)
+    return _invoke(scope, cancelled, scope['workspace'])
+
+
+def _invoke(scope, cancelled, cwd):
     # Inherit only OS/login/runtime paths; never inherit cloud API keys/endpoints.
     allowed = {'PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC','USERPROFILE','HOME',
                'APPDATA','LOCALAPPDATA','TEMP','TMP','LANG','LC_ALL','CODEX_HOME'}
     env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     env['PYTHONIOENCODING'] = 'utf-8'
     proc = subprocess.Popen(command(scope), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        cwd=scope['workspace'], env=env, start_new_session=os.name != 'nt',
+        cwd=cwd, env=env, start_new_session=os.name != 'nt',
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
     output = bytearray()
     total = [0]
@@ -269,7 +389,9 @@ def invoke(scope, cancelled):
         for thread in readers:
             thread.join(timeout=2)
         if overflow.is_set() or proc.returncode:
-            return 'failed', 'Codex failed; verify CLI login and compatibility. Raw stderr was not retained.'
+            return 'failed', 'Agent failed; verify CLI login and compatibility. Raw stderr was not retained.'
+        if scope['provider'] == 'claude':
+            return claude_output(bytes(output))
         return parse_output(bytes(output))
     finally:
         if proc.poll() is None:

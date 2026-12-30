@@ -123,6 +123,22 @@
     feedback.append(...ratings);
     actions.push(copy, ...ratings);
     card.append(el('p', stage.reason), copy);
+    if (index === 0 && ['codex', 'claude'].includes(stage.agent)) {
+      const start = button('Prepare first stage', async () => {
+        start.disabled = true;
+        try {
+          await api('/api/agent', {action:'stage', plan:id, project:$('relay-project').value,
+            context:$('stage-context').value.trim()});
+          await refresh();
+          setTab('agent');
+        } catch (e) {
+          status.textContent = e.message;
+          if (revision === version) start.disabled = false;
+        }
+      });
+      actions.push(start);
+      card.append(start);
+    }
     if (stage.agent === 'codex') {
       const draft = button('Draft in Codex', async () => {
         try {

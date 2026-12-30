@@ -52,8 +52,12 @@ def snapshot(conn, config: dict, memory_config=None, *, config_path=None) -> dic
                 "observation": "no_events" if event is None else ("recent_event" if age < 300 else "stale_event")})
     state = "attention" if failures else ("review" if pending else ("approved" if approved else "quiet"))
     from .live_agent import tasks
-    allowed = {p['name'] for p in config['projects'] if 'codex' in p['tools']}
-    live = [job for job in tasks(conn) if job['scope'] and job['scope']['project'] in allowed] if config['agent']['enabled'] else []
+    allowed = {(p['name'], tool) for p in observed_config['projects'] for tool in p['tools']
+               if tool in observed_config['agent']['provider'].split('+')}
+    live = [job for job in tasks(conn) if job['scope']
+            and (job['scope']['project'], job['scope']['provider']) in allowed
+            and (config_path is None or job['scope']['config_path'] == config_path)
+            ] if config['agent']['enabled'] and observed_config['agent']['enabled'] else []
     agent_pending = sum(j['status'] == 'pending' and not j['expired'] and not j.get('stale') for j in live)
     if agent_pending and state == 'quiet':
         state = 'review'
@@ -360,7 +364,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.server.config_path or not self.server.config['agent']['enabled']:
                     raise ValueError('live text tasks are disabled')
                 conn = connect(self.server.config['database'])
-                if isinstance(data, dict) and set(data) == {'action', 'project', 'prompt'} and data['action'] == 'prepare':
+                if isinstance(data, dict) and set(data) == {'action', 'plan', 'project', 'context'} and data['action'] == 'stage':
+                    result = live_agent.stage(conn, self.server.config_path, data['project'], data['plan'],
+                                              context=data['context'])
+                elif isinstance(data, dict) and set(data) == {'action', 'id'} and data['action'] == 'next':
+                    result = live_agent.advance(conn, self.server.config_path, data['id'])
+                elif isinstance(data, dict) and set(data) == {'action', 'project', 'prompt'} and data['action'] == 'prepare':
                     result = live_agent.prepare(conn, self.server.config_path, data['project'], data['prompt'])
                 elif isinstance(data, dict) and set(data) == {'id', 'action', 'scope_hash'}:
                     job = live_agent.inspect(conn, data['id'])

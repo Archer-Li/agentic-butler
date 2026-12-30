@@ -6,9 +6,16 @@ Agentic Butler brings coding tasks, agent activity and project memory into one l
 
 **[Workflows and agent integrations](docs/workbench.md)** · 14 CLI discovery profiles · optional MCP stdio bridge · [offline retrieval benchmark](eval/README.md)
 
-**Alpha preview · v0.4.0a1** · Python 3.10+ · [MIT License](LICENSE)
+**Alpha preview · v0.4.0a2** · Python 3.10+ · [MIT License](LICENSE)
 
 [Explore the interactive walkthrough](https://archer-li.github.io/agentic-butler/) · [Markdown overview](docs/project-overview.md)
+
+### Chain two text reviews
+
+In Workflows, choose Review changes, add context, and prepare the first stage.
+Inspect its provider and exact input. Approve and run separately. After reading
+the result, prepare a second stage to draft comments. Each stage starts
+pending. [Configure live stages](docs/workbench.md#live-stage-handoff).
 
 ## Quick start
 

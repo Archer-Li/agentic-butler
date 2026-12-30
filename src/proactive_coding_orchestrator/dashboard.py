@@ -65,10 +65,16 @@ def summarize(state):
         for job in state.get(group, []):
             if job['id'] in covered or job.get('stale'):
                 continue
+            if target == 'agent':
+                label = 'Claude Code' if job['scope'].get('provider') == 'claude' else 'Codex'
             status = job['status']
             detail = job['scope']['project'] + ' / ' + job['id'][:8]
             if status in ('pending', 'approved') and not job['expired']:
                 add(label + ' / ' + status, detail, target)
+            relay = job['scope'].get('relay')
+            if (status == 'completed' and relay and relay['next_agent'] in ('codex', 'claude')
+                    and not job.get('next_prepared')):
+                add('Review result before continuing', detail, target)
             if status == 'failed':
                 add(label + ' failed', detail, target, 'High')
             if status in ('pending', 'approved', 'running'):

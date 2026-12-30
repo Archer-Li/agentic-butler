@@ -6,7 +6,7 @@ This prototype cannot be used to launch unreviewed agent operations. It is a ref
 
 - Explicit approval before any executor is scheduled
 - Scope-envelope digest + approved digest + proposal expiration
-- Preview workflows have no shell or repo access; optional consented loopback-only Ollama triage. Separate live text tasks require per-task approval and use the existing Codex login without storing credentials.
+- Preview workflows have no shell or repo access; optional consented loopback-only Ollama triage. Separate live text tasks require per-task approval and use the existing Codex login or an explicitly enabled Claude CLI for [workflow stages](workbench.md#live-stage-handoff). Butler stores no login credentials.
 - Controlled set of event kinds; short event summaries
 - Durable SQLite state with serialized proposal creation
 - Fail closed for interrupted operations

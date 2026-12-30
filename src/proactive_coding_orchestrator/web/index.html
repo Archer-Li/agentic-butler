@@ -20,15 +20,16 @@
   </div>
 </section>
 <section id="planner" hidden>
-  <div class="section-title"><h2>Workflow planner</h2><span>Preview only · no tools run</span></div>
+  <div class="section-title"><h2>Workflow planner</h2><span>Each live stage requires approval</span></div>
   <div class="plan-controls">
     <label>Workflow<select id="plan-kind"><option value="ci">Investigate CI failure</option><option value="review">Review changes</option><option value="task">Work on a task</option></select></label>
     <label>Strategy<select id="plan-mode"><option value="dynamic">Dynamic</option><option value="template">Template</option><option value="custom">Custom</option></select></label>
     <button id="build-plan" class="primary">Build plan</button>
   </div>
-  <p id="plan-info">Dynamic uses local feedback. Template uses defaults. Choose Custom to edit assignments.</p>
-  <label>Optional task context for the next brief
-    <textarea id="stage-context" rows="2" maxlength="3000" placeholder="Add only details you want to share. This stays in the browser until you copy or draft."></textarea>
+  <p id="plan-info">Dynamic uses local feedback. Template uses defaults. Choose Custom to edit assignments. Live stages use the CLI defaults for model and effort.</p>
+  <label>Project for live stages<select id="relay-project"></select></label>
+  <label>Task context for a live workflow or copied brief
+    <textarea id="stage-context" rows="2" maxlength="3000" placeholder="Add only details you want to share. Preparing a stage stores this locally for review."></textarea>
   </label>
   <p id="plan-status" role="status"></p>
   <div id="plan-start">
@@ -52,7 +53,7 @@
 <p>Choose a configured command, review its arguments and permissions, then approve and run it separately.</p>
 <label>Configured command <select id="command-name"></select></label>
 <button id="command-prepare">Prepare command for review</button><div id="command-jobs"></div></section>
-<section id="agent" hidden><h2>Live Codex text tasks</h2><p id="agent-policy">Disabled by default. Text goes to OpenAI through your existing Codex login. General text tasks supply no source files. CI tasks include the explicitly selected evidence shown in their approval scope. Billing is not capped by the output or time limits.</p><label>Personal project <select id="agent-project"></select></label><label>Task text <textarea id="agent-prompt" rows="4" maxlength="8000"></textarea></label><button id="agent-prepare">Prepare for review</button><div id="agent-jobs"></div></section>
+<section id="agent" hidden><h2>Live text tasks</h2><p id="agent-policy">Disabled by default. Standalone tasks use Codex. Workflow stages use the provider shown on each approval. General text tasks supply no source files. CI tasks include the explicitly selected evidence shown in their approval scope. Billing is not capped by the output or time limits.</p><label>Standalone Codex project <select id="agent-project"></select></label><label>Task text <textarea id="agent-prompt" rows="4" maxlength="8000"></textarea></label><button id="agent-prepare">Prepare for review</button><div id="agent-jobs"></div></section>
 <section id="memory" hidden>
 <h2>Project memory</h2><p>Capture useful findings, review learning drafts, and carry approved experience into future work.</p>
 <p id="memory-status" role="status"></p><label>Memory project <select id="memory-project"></select></label>
